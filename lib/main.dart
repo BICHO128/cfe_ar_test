@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-// Para debugPrint
+import 'package:flutter/foundation.dart'; // Para debugPrint
 import 'package:ar_flutter_plugin_plus/ar_flutter_plugin_plus.dart';
 import 'package:ar_flutter_plugin_plus/managers/ar_session_manager.dart';
 import 'package:ar_flutter_plugin_plus/managers/ar_object_manager.dart';
@@ -44,6 +44,8 @@ class _ARTestScreenState extends State<ARTestScreen> {
   ARLocationManager? arLocationManager;
 
   bool _isARReady = false; // Flag para verificar si AR está listo
+  ARNode? _currentNode; // Referencia al nodo para manipular
+  double _scale = 0.5; // Escala inicial
 
   @override
   Widget build(BuildContext context) {
@@ -62,16 +64,48 @@ class _ARTestScreenState extends State<ARTestScreen> {
               right: 0,
               child: Center(child: CircularProgressIndicator()),
             ),
+          // Barra inferior con botones (no bloqueada por SnackBar)
           Positioned(
-            bottom: 32,
-            right: 32,
-            child: FloatingActionButton(
-              onPressed: _isARReady ? _addGLBModel : null,
-              tooltip: 'Agregar modelo .glb',
-              child: const Icon(Icons.add),
+            bottom:
+                80, // Elevada para no chocar con SnackBar (que aparece en bottom)
+            left: 16,
+            right: 16,
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 8.0),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(8.0),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _buildButton(Icons.add, 'Agregar', _addGLBModel),
+                  _buildButton(Icons.remove, 'Quitar', _removeModel),
+                  _buildButton(Icons.zoom_out, '-', () => _adjustScale(-0.1)),
+                  Text(
+                    'Escala: ${_scale.toStringAsFixed(1)}',
+                  ), // Indicador visual
+                  _buildButton(Icons.zoom_in, '+', () => _adjustScale(0.1)),
+                ],
+              ),
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildButton(IconData icon, String label, VoidCallback onPressed) {
+    return ElevatedButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16, color: Colors.white),
+      label: Text(
+        label,
+        style: const TextStyle(fontSize: 12, color: Colors.white),
+      ),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: Colors.blue,
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       ),
     );
   }
@@ -111,10 +145,13 @@ class _ARTestScreenState extends State<ARTestScreen> {
       return;
     }
 
+    // Remueve modelo anterior si existe
+    await _removeModel();
+
     final newNode = ARNode(
       type: NodeType.localGLTF2, // Para .glb local
       uri: "assets/models/carga_negativa.gltf",
-      scale: Vector3(0.5, 0.5, 0.5), // Ajusta si es grande/pequeño
+      scale: Vector3(_scale, _scale, _scale), // Escala dinámica
       position: Vector3(0.0, 0.0, -1.0), // 1m frente
       rotation: Vector4(1.0, 0.0, 0.0, 0.0),
     );
@@ -122,6 +159,7 @@ class _ARTestScreenState extends State<ARTestScreen> {
     try {
       final didAddNode = await arObjectManager!.addNode(newNode);
       if (didAddNode == true) {
+        _currentNode = newNode;
         debugPrint('Modelo cargado');
         _showSnackBar('¡Modelo visible! Apunta a una superficie.');
       } else {
@@ -132,11 +170,39 @@ class _ARTestScreenState extends State<ARTestScreen> {
       debugPrint('Excepción: $e');
       _showSnackBar('Error: $e');
     }
+    setState(() {}); // Actualiza UI para escala
+  }
+
+  Future<void> _removeModel() async {
+    if (_currentNode != null) {
+      await arObjectManager?.removeNode(_currentNode!);
+      _currentNode = null;
+      _showSnackBar('Modelo removido.');
+    } else {
+      _showSnackBar('No hay modelo para quitar.');
+    }
+    setState(() {}); // Actualiza UI
+  }
+
+  void _adjustScale(double delta) {
+    _scale = (_scale + delta).clamp(0.1, 2.0); // Límite razonable
+    if (_currentNode != null) {
+      _currentNode!.scale = Vector3(_scale, _scale, _scale);
+      _showSnackBar('Escala: ${_scale.toStringAsFixed(1)}');
+    } else {
+      _showSnackBar('Agrega el modelo primero.');
+    }
+    setState(() {}); // Actualiza indicador de escala
   }
 
   void _showSnackBar(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior:
+            SnackBarBehavior.floating, // Fix: Floating para no bloquear bottom
+        margin: const EdgeInsets.all(16.0), // Margen para no chocar con botones
+      ),
+    );
   }
 }
